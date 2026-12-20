@@ -1,17 +1,17 @@
-from homeassistant.core import HomeAssistant
-from homeassistant.config_entries import ConfigEntry
-from .const import DOMAIN, DEVICE_MANUFACTURER, DEVICE_MODEL
-from homeassistant.components.sensor import (
-    SensorEntity,
-    SensorDeviceClass
-)
-from .coordinator import NaturalResourcesWalesCoordinator
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.const import UnitOfLength
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-import logging
 from datetime import datetime
-_LOGGER = logging.getLogger(__name__)
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfLength
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from .const import DOMAIN, ENTRY_TYPE, ENTRY_TYPE_FLOOD, FLOOD_SEVERITIES
+from .entity import FloodAreaEntity, RiverStationEntity
 
 
 async def async_setup_entry(
@@ -21,162 +21,137 @@ async def async_setup_entry(
 ):
     coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     entities: list[SensorEntity] = []
-    for station_id in entry.data.get("stations", []):
-        entities.append(RiverLevelSensor(coordinator, station_id))
-        entities.append(RiverLevelLastUpdatedSensor(coordinator, station_id))
-        entities.append(RiverLevelStatusSensor(coordinator, station_id))
+
+    if entry.data.get(ENTRY_TYPE) == ENTRY_TYPE_FLOOD:
+        for area in coordinator.areas:
+            entities.append(FloodSeveritySensor(coordinator, area["id"]))
+            entities.append(FloodWarningCountSensor(coordinator, area["id"]))
+    else:
+        for station_id in entry.data.get("stations", []):
+            entities.append(RiverLevelSensor(coordinator, station_id))
+            entities.append(
+                RiverLevelLastUpdatedSensor(coordinator, station_id)
+            )
+            entities.append(RiverLevelStatusSensor(coordinator, station_id))
+
     async_add_entities(entities)
 
 
-class RiverLevelSensor(
-    CoordinatorEntity[NaturalResourcesWalesCoordinator],
-    SensorEntity
-):
-    def __init__(
-        self,
-        coordinator: NaturalResourcesWalesCoordinator,
-        station_id: int
-    ) -> None:
-        super().__init__(coordinator)
-        self._attr_device_class = SensorDeviceClass.DISTANCE
-        self._attr_native_unit_of_measurement = UnitOfLength.METERS
-        self.station_id = station_id
-        self._attr_icon = None
+class RiverLevelSensor(RiverStationEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.DISTANCE
+    _attr_native_unit_of_measurement = UnitOfLength.METERS
+
+    def __init__(self, coordinator, station_id: int) -> None:
+        super().__init__(coordinator, station_id, "river_level", "River Level")
 
     @property
-    def unique_id(self):
-        return f"{DOMAIN}_{self.station_id}_river_level"
-
-    @property
-    def name(self):
-        return "River Level"
+    def icon(self) -> str:
+        return _trend_icon(self.river_level)
 
     @property
     def native_value(self):
-        params = self.coordinator.data["stations"][self.station_id].get(
-            "parameters", []
-        )
-        param = params[0] if params else None
-        status = param.get("parameterStatusEN")
-
-        if status == "Level Rising":
-            self._attr_icon = "mdi:waves-arrow-up"
-        elif status == "Level Falling":
-            self._attr_icon = "mdi:wave-arrow-down"
-        else:
-            self._attr_icon = "mdi:waves"
-
-        return float(param["latestValue"]) if param else None
-
-    @property
-    def device_info(self):
-        return {
-            "identifiers": {(DOMAIN, self.station_id)},
-            "name": (
-                self.coordinator.data["stations"][self.station_id]["titleEn"]
-            ),
-            "manufacturer": DEVICE_MANUFACTURER,
-            "model": DEVICE_MODEL
-        }
+        value = (self.river_level or {}).get("latestValue")
+        return float(value) if value is not None else None
 
 
-class RiverLevelLastUpdatedSensor(
-    CoordinatorEntity[NaturalResourcesWalesCoordinator],
-    SensorEntity,
-):
+class RiverLevelLastUpdatedSensor(RiverStationEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
-    def __init__(
-        self,
-        coordinator: NaturalResourcesWalesCoordinator,
-        station_id: int
-    ) -> None:
-        super().__init__(coordinator)
-        self.station_id = station_id
-
-    @property
-    def unique_id(self) -> str:
-        return (
-            f"{DOMAIN}_{self.station_id}_river_level_last_updated"
+    def __init__(self, coordinator, station_id: int) -> None:
+        super().__init__(
+            coordinator,
+            station_id,
+            "river_level_last_updated",
+            "River Level Last Updated",
         )
-
-    @property
-    def name(self) -> str:
-        return "River Level Last Updated"
 
     @property
     def native_value(self):
-        params = self.coordinator.data["stations"][self.station_id].get(
-            "parameters", []
-        )
-        param = params[0] if params else None
-        time_str = param.get("latestTime")
+        time_str = (self.river_level or {}).get("latestTime")
         if not time_str:
             return None
         try:
             return datetime.fromisoformat(time_str.replace("Z", "+00:00"))
-        except Exception:
+        except ValueError:
             return None
 
-    @property
-    def device_info(self) -> dict:
-        return {
-            "identifiers": {(DOMAIN, self.station_id)},
-            "name": (
-                self.coordinator.data["stations"][self.station_id]["titleEn"]
-            ),
-            "manufacturer": DEVICE_MANUFACTURER,
-            "model": DEVICE_MODEL
-        }
 
+class RiverLevelStatusSensor(RiverStationEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.ENUM
 
-class RiverLevelStatusSensor(
-    CoordinatorEntity[NaturalResourcesWalesCoordinator],
-    SensorEntity
-):
-    def __init__(
-        self,
-        coordinator: NaturalResourcesWalesCoordinator,
-        station_id: int
-    ) -> None:
-        super().__init__(coordinator)
-        self._attr_device_class = SensorDeviceClass.ENUM
-        self._attr_native_unit_of_measurement = None
-        self.station_id = station_id
-        self._attr_icon = None
+    def __init__(self, coordinator, station_id: int) -> None:
+        super().__init__(
+            coordinator,
+            station_id,
+            "river_level_status",
+            "River Level Status",
+        )
 
     @property
-    def unique_id(self):
-        return f"{DOMAIN}_{self.station_id}_river_level_status"
-
-    @property
-    def name(self):
-        return "River Level Status"
-
-    @property
-    def device_info(self):
-        return {
-            "identifiers": {(DOMAIN, self.station_id)},
-            "name": (
-                self.coordinator.data["stations"][self.station_id]["titleEn"]
-            ),
-            "manufacturer": DEVICE_MANUFACTURER,
-            "model": DEVICE_MODEL
-        }
+    def icon(self) -> str:
+        return _trend_icon(self.river_level)
 
     @property
     def native_value(self):
-        params = self.coordinator.data["stations"][self.station_id].get(
-            "parameters", []
+        return (self.river_level or {}).get("parameterStatusEN")
+
+
+class FloodSeveritySensor(FloodAreaEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["none", *reversed(FLOOD_SEVERITIES.values())]
+    _attr_icon = "mdi:home-flood"
+
+    def __init__(self, coordinator, area_id: str) -> None:
+        super().__init__(
+            coordinator,
+            area_id,
+            "flood_severity",
+            "Flood Severity",
         )
-        param = params[0] if params else None
-        status = param.get("parameterStatusEN")
 
-        if status == "Level Rising":
-            self._attr_icon = "mdi:waves-arrow-up"
-        elif status == "Level Falling":
-            self._attr_icon = "mdi:wave-arrow-down"
-        else:
-            self._attr_icon = "mdi:waves"
+    @property
+    def native_value(self):
+        return self.warnings[0]["severity"] if self.warnings else "none"
 
-        return status
+    @property
+    def extra_state_attributes(self):
+        return {
+            "warnings": [
+                {
+                    **warning,
+                    "raised": _isoformat(warning["raised"]),
+                    "updated": _isoformat(warning["updated"]),
+                }
+                for warning in self.warnings
+            ]
+        }
+
+
+class FloodWarningCountSensor(FloodAreaEntity, SensorEntity):
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:alert"
+
+    def __init__(self, coordinator, area_id: str) -> None:
+        super().__init__(
+            coordinator,
+            area_id,
+            "flood_warning_count",
+            "Active Flood Warnings",
+        )
+
+    @property
+    def native_value(self):
+        return len(self.warnings)
+
+
+def _trend_icon(river_level) -> str:
+    status = (river_level or {}).get("parameterStatusEN")
+    if status == "Level Rising":
+        return "mdi:waves-arrow-up"
+    if status == "Level Falling":
+        return "mdi:wave-arrow-down"
+    return "mdi:waves"
+
+
+def _isoformat(value):
+    return value.isoformat() if value else None

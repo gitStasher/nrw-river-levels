@@ -5,35 +5,63 @@
             "user": {
                 "title": "Natural Resources Wales",
                 "description": "Please select the type of API connection",
-		"menu_options": {
-			"riverlevel": "River Level Sensor",
-			"floodalert": "Flood Alert Sensor"
-		}
+                "menu_options": {
+                    "riverlevel": "River Level Sensor",
+                    "floodalert": "Flood Warnings and Alerts"
+                }
             },
             "reauth_confirm": {
                 "title": "Re-authentication required",
                 "description": "Your API key has expired. Please re-enter it.",
-                "data": { "api_key": "New River Levels API Key" }
+                "data": {
+                    "api_key": "New API Key"
+                }
             },
             "add_river_api": {
                 "title": "Authentication required",
-                "description": "Please enter your River Levels API Key - see https://github.com/gitStasher/nrw-river-levels?tab=readme-ov-file#-obtaining-api-key",
-                "data": { "api_key": "River Levels API Key" }
+                "description": "Please enter your River Levels API Key - see https://github.com/gitStasher/nrw-river-levels?tab=readme-ov-file#obtaining-api-keys",
+                "data": {
+                    "api_key": "River Levels API Key"
+                }
             },
             "select_station": {
                 "title": "Select River Monitoring Station",
                 "description": "Please select the river station you wish to monitor. You can setup additional stations later if required."
+            },
+            "floodalert": {
+                "title": "Before you continue",
+                "description": "Flood warnings come from Natural Resources Wales and are checked every minute per area you monitor (every 2 minutes with 2 areas, and so on). They can be delayed, missed or unavailable, and your home may not sit inside a warning area at all.\n\n**Do not rely on Home Assistant as your only source of flood warnings.** Sign up to Floodline Warnings Direct and follow advice from Natural Resources Wales and the emergency services.\n\nSelect Submit to confirm you understand."
+            },
+            "flood_setup": {
+                "title": "Flood warning area",
+                "description": "Enter your Flood Warnings API key (this is a separate key from the River Levels API), then name and choose the first area to monitor. Any active warning or alert within the radius will be reported. You can add more areas later.",
+                "data": {
+                    "api_key": "Flood Warnings API Key",
+                    "name": "Name",
+                    "location": "Area"
+                }
+            },
+            "flood_area": {
+                "title": "Add flood warning area",
+                "description": "Name and choose another area to monitor. Each area adds one minute to how often warnings are checked.",
+                "data": {
+                    "name": "Name",
+                    "location": "Area"
+                }
             }
         },
         "error": {
             "invalid_auth": "API authentication failed using the API key you provided.",
-            "unknown": "Unexpected error"
+            "unknown": "Unexpected error",
+            "cannot_connect": "Could not connect to the Natural Resources Wales API."
         },
         "abort": {
             "reauth_successful": "Reauthentication successful. The integration for this config entry has been reloaded.",
             "additional_station_added": "The new monitoring station was added successfully.",
-            "feature_not_implemented": "This feature is not yet implemented.",
-            "config_flow_failed": "An error occurred during setup. Please refer to the error logs for more information."
+            "config_flow_failed": "An error occurred during setup. Please refer to the error logs for more information.",
+            "already_configured": "This area is already being monitored.",
+            "additional_area_added": "The new flood warning area was added successfully.",
+            "too_many_areas": "You can monitor up to 10 flood warning areas."
         }
     }
 }

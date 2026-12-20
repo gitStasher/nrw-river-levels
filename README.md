@@ -1,45 +1,98 @@
-# 🌊 Natural Resources Wales River Levels Integration
-## 📄 Overview
-This Home Assistant integration retrieves river level data from Natural Resources Wales, allowing users to monitor station status, location, and current river levels for selected rivers 🌉.
+# Natural Resources Wales
 
-## 🚨 Requirements
-* 🔑 API key (free) from [Natural Resources Wales API Portal](https://api-portal.naturalresources.wales) for "Open Data – River Levels, Rainfall and Sea Data API" 📊
-* 🏠 Home Assistant installation
+A Home Assistant integration for river levels and flood warnings from Natural Resources Wales (NRW).
 
-## 🛠️ Configuration
-1. 🔓 Obtain an API key from the Natural Resources Wales API Portal.
-2. 💻 Add the integration to your Home Assistant configuration, specifying the API key and desired rivers to monitor 🌟.
-3. 🕒 Updates are made every 60 seconds by default, adjustable in `const.py` ⏰ - please note that Natural Resources Wales may not update their data this frequently.
+## Requirements
 
-## 🎉 Features
-* 📊 Retrieve station status, location, and current river levels for selected rivers
-* 🔁 Automatic updates every 60 seconds (configurable) 🔄
+- Home Assistant 2026.12.2 or later
+- An API key from the [NRW API portal](https://api-portal.naturalresources.wales) for each feature you use:
+  - River levels: "Open Data - River Levels, Rainfall and Sea Data API"
+  - Flood warnings: "Open Data - Live Flood Warnings and Alerts API - Version 3"
 
-## 🎯 Coming Soon
-* 🌊 Flood alert sensors, showing flood alerts for specific coordinates and the severity
+## Installation
 
-## 🔑 Obtaining API Key
+### HACS
 
-To use this integration, you will need an API key from [Natural Resources Wales](https://api-portal.naturalresources.wales). The API key is free to obtain. Once you have [signed up](https://api-portal.naturalresources.wales/signup), navigate to their [products](https://api-portal.naturalresources.wales/products) page, and create a key for "Open Data – River Levels, Rainfall and Sea Data API". This will give you two keys, but you only need the one for the integration.
+1. Add `https://github.com/gitStasher/nrw-river-levels` as a custom repository in HACS, with type `Integration`.
+2. Install "Natural Resources Wales" from HACS.
+3. Restart Home Assistant when prompted.
 
-## 🚀 Getting Started
-### HACS Installation
-1. Open HACS and click on "Integrations" 📦
-2. Click the "+" button in the top right corner to add a new repository 📈
-3. Enter `https://github.com/gitStasher/nrw-river-levels` as the repository URL, with type `Integration` as the Type 🌐
-4. Click "Add" and then "Install" to install the integration (Natural Resources Wales - River Levels) 💻
-5. Restart your Home Assistant when prompted
-6. Navigate to the integration and configure it accordingly with the API key
+### Manual
 
-### Manual Installation
-1. Clone the repository using `git clone https://github.com/gitStasher/nrw-river-levels` 📊
-2. Copy the `nrw-river-levels` folder into your Home Assistant `custom_components` directory (may not exist if you have no other custom integrations) 📁
-3. Restart Home Assistant to load the new integration 🔁
+1. Clone this repository.
+2. Copy `custom_components/nrw-river-levels` into your Home Assistant `custom_components` directory.
+3. Restart Home Assistant.
 
-## 💡 Configuration and Usage
-1. Configure the integration with your API key and desired rivers.
-2. Monitor your river levels in Home Assistant 📈.
+## River levels
 
-## 📍 Available Sensors
-<img alt="River Level Sensor Image" src="https://ycwmwl.cymru/index.php/s/jww7qDStHfgzHNj/preview" />
-<img alt="River Level Sensor Image" src="https://ycwmwl.cymru/index.php/s/HWyqTQos63gSJfx/preview" />
+### Setup
+
+Add the integration, choose **River Level Sensor**, enter your API key, then select a monitoring station. To add more stations, add the integration again; your saved key is reused.
+
+Updates are fetched every 60 seconds. NRW does not necessarily publish readings that often, so not every update will contain new data.
+
+### Entities
+
+Each station gets its own device with:
+
+- `sensor.<station>_river_level` - the current level in metres
+- `sensor.<station>_river_level_last_updated` - when NRW last published that reading
+- `sensor.<station>_river_level_status` - whether the level is rising, falling or steady
+- `binary_sensor.<station>_station_status` - whether the station is online
+- `device_tracker.<station>_station_location` - the station's position
+
+## Flood warnings
+
+> [!WARNING]
+> Flood warnings can be delayed, missed or unavailable, and your home may not sit inside a warning area at all. Do not rely on Home Assistant as your only source of flood warnings. Sign up to Floodline Warnings Direct and follow advice from NRW and the emergency services.
+
+### Setup
+
+Add the integration, choose **Flood Warnings and Alerts**, confirm the warning, then enter your flood warnings API key and pick an area on the map. Any active warning or alert within the radius is reported.
+
+To monitor more areas, add the integration again; your saved key is reused. Up to 10 areas are supported.
+
+Each area is checked once per minute per area configured, so one area is checked every minute and two areas every two minutes. This keeps usage within NRW's limit of 2880 calls a day.
+
+### Entities
+
+Each area gets its own device with:
+
+- `sensor.<area>_flood_severity` - `none`, `alert`, `warning` or `severe`, with details of each active warning as attributes
+- `sensor.<area>_active_flood_warnings` - the number of active warnings and alerts
+- `binary_sensor.<area>_flood_warning_active` - on while any warning or alert is active
+
+### Event
+
+`nrw_river_levels_flood_warning` fires when a new warning appears in an area, or an existing one becomes more severe. It does not fire for warnings already active when Home Assistant starts.
+
+| Field | Description |
+|---|---|
+| `area` | The name you gave the area |
+| `code` | NRW's warning area code |
+| `description` | NRW's name for the warning area |
+| `severity` | `alert`, `warning` or `severe` |
+| `message` | NRW's current situation message |
+
+Example automation:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: nrw_river_levels_flood_warning
+actions:
+  - action: notify.notify
+    data:
+      title: "Flood {{ trigger.event.data.severity }}: {{ trigger.event.data.description }}"
+      message: "{{ trigger.event.data.message }}"
+```
+
+## Removing stations and areas
+
+Delete a station or area by deleting its device. The last one in an entry cannot be removed this way; delete the integration entry instead.
+
+## Obtaining API keys
+
+1. [Sign up](https://api-portal.naturalresources.wales/signup) for the NRW API portal.
+2. Open the [products](https://api-portal.naturalresources.wales/products) page and subscribe to the product you need (see [Requirements](#requirements)).
+3. Two keys are issued per product. Only one is needed here.

@@ -2,9 +2,12 @@ from homeassistant.core import HomeAssistant
 import homeassistant.helpers.device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.config_entries import ConfigEntry
-from .const import DOMAIN
+from .const import DOMAIN, ENTRY_TYPE, ENTRY_TYPE_FLOOD
 from homeassistant.const import Platform
-from .coordinator import NaturalResourcesWalesCoordinator
+from .coordinator import (
+    RiverLevelsCoordinator,
+    FloodWarningsCoordinator,
+)
 import logging
 
 _LOGGER = logging.getLogger(__name__)
@@ -15,6 +18,19 @@ PLATFORMS = [
         Platform.DEVICE_TRACKER
 ]
 
+FLOOD_PLATFORMS = [
+        Platform.SENSOR,
+        Platform.BINARY_SENSOR,
+]
+
+
+def is_flood_entry(entry: ConfigEntry) -> bool:
+    return entry.data.get(ENTRY_TYPE) == ENTRY_TYPE_FLOOD
+
+
+def platforms_for(entry: ConfigEntry) -> list[Platform]:
+    return FLOOD_PLATFORMS if is_flood_entry(entry) else PLATFORMS
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
@@ -22,14 +38,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "Setting up Natural Resources Wales integration for entry: %s.",
         entry.entry_id
     )
-    coordinator = NaturalResourcesWalesCoordinator(hass, entry)
+    if is_flood_entry(entry):
+        coordinator = FloodWarningsCoordinator(hass, entry)
+    else:
+        coordinator = RiverLevelsCoordinator(hass, entry)
 
     await coordinator.async_config_entry_first_refresh()
 
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = {"coordinator": coordinator}
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(
+        entry,
+        platforms_for(entry)
+    )
 
     return True
 
@@ -38,7 +60,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     unload_ok = await hass.config_entries.async_unload_platforms(
         entry,
-        PLATFORMS
+        platforms_for(entry)
     )
     hass.data[DOMAIN].pop(entry.entry_id, None)
     return unload_ok
@@ -98,18 +120,25 @@ async def async_remove_config_entry_device(
     device_entry: DeviceEntry
 ) -> bool:
     """Allows user to delete device"""
-    station_id = next(
-            (ident[1] for ident in device_entry.identifiers
-             if len(ident) == 2 and ident[0] == DOMAIN),
-            None
-        )
-    if station_id is not None and station_id in entry.data["stations"]:
-        new_stations = [s for s in entry.data["stations"] if s != station_id]
-        hass.config_entries.async_update_entry(
-            entry,
-            data={**entry.data, "stations": new_stations}
-        )
-        await hass.config_entries.async_reload(entry.entry_id)
-        return True
+    identifier = next(
+        (ident[1] for ident in device_entry.identifiers
+         if len(ident) == 2 and ident[0] == DOMAIN),
+        None
+    )
 
-    return False
+    if is_flood_entry(entry):
+        areas = entry.data.get("areas", [])
+        remaining = [a for a in areas if a["id"] != identifier]
+        if len(remaining) == len(areas) or not remaining:
+            return False
+        new_data = {**entry.data, "areas": remaining}
+    else:
+        stations = entry.data.get("stations", [])
+        remaining = [s for s in stations if s != identifier]
+        if len(remaining) == len(stations) or not remaining:
+            return False
+        new_data = {**entry.data, "stations": remaining}
+
+    hass.config_entries.async_update_entry(entry, data=new_data)
+    await hass.config_entries.async_reload(entry.entry_id)
+    return True
